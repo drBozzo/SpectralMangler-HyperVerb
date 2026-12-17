@@ -9,3 +9,4 @@ log*.txt
 .DS_Store
 Claude outputs/
 SpectralMangler/plugins/tests/test_latency
+GeoSynth/
