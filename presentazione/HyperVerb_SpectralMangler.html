@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SpectralMangler · HyperVerb</title>
+<style>
+html,body{margin:0;height:100%;background:#0e0e12;overflow:hidden;color:#ece6d9;font-family:"Helvetica Neue",Arial,sans-serif}
+body.light{filter:invert(1) hue-rotate(180deg)}
+canvas{position:fixed;inset:0}
+#title{position:fixed;left:4vw;top:3.2vh;font-size:4.4vh;font-weight:300;letter-spacing:.02em}
+@keyframes write{0%{clip-path:inset(0 100% 0 0);opacity:.2;filter:blur(4px)}60%{filter:blur(0)}100%{clip-path:inset(0 0 0 0);opacity:1;filter:blur(0)}}
+@keyframes pop{0%{transform:scale(0)}70%{transform:scale(1.3)}100%{transform:scale(1)}}
+#title.big{font-size:7vh;top:8vh;font-weight:400}
+#title.big small{font-size:3vh;margin-top:1.4vh}
+#eq .name{font-family:"Helvetica Neue",Arial,sans-serif;font-size:3.6vh;color:#ece6d9}
+#aud{position:fixed;right:3vw;top:4vh;display:none;font-size:1.9vh;color:#9a978f;text-align:right}
+#aud .bar{width:14vw;height:.5vh;background:#333;margin-top:.8vh;border-radius:.3vh;overflow:hidden}
+#aud .bar div{height:100%;width:0;background:#FFD84D}
+#title small{display:block;font-size:2.2vh;color:#9a978f;margin-top:.6vh}
+#eq{position:fixed;left:3vw;right:3vw;bottom:4.5vh;text-align:center;font-family:"Latin Modern Math","STIX Two Math","Cambria Math","Times New Roman",serif;font-size:3vh;line-height:1.7}
+#eq span{display:inline-block;margin:0 1.8vw;padding:.25em .15em}
+#eq span.st,#pts li.st{opacity:0}
+#eq span.st.on,#pts li.st.on{animation:write 1s ease-out var(--d,0s) forwards}
+#pts li.st::before{transform:scale(0)}
+#pts li.st.on::before{animation:pop .45s ease-out var(--d,0s) forwards}
+#eq .cta{font-family:"Helvetica Neue",Arial,sans-serif;font-size:3.8vh;color:#FFD84D;font-weight:500}
+#eq .mail{font-family:"Helvetica Neue",Arial,sans-serif;font-size:3vh;color:#ece6d9}
+#eq .sans{font-family:"Helvetica Neue",Arial,sans-serif;font-size:2.4vh;color:#9a978f}
+#pts{position:fixed;left:73vw;right:3vw;top:20vh;margin:0;padding:0;list-style:none;counter-reset:p}
+#pts li{counter-increment:p;font-size:2.3vh;line-height:1.4;margin-bottom:3.2vh;padding-left:3.2vh;position:relative;color:#d8d3c7}
+#pts li::before{content:counter(p);position:absolute;left:0;top:.1vh;width:2.2vh;height:2.2vh;border-radius:50%;background:#FFD84D;color:#0e0e12;font-size:1.5vh;font-weight:600;text-align:center;line-height:2.2vh}
+#num{position:fixed;right:2vw;bottom:1.4vh;font-size:1.5vh;color:#5a5852}
+#help{position:fixed;left:2vw;bottom:1.4vh;font-size:1.5vh;color:#5a5852}
+#notes{position:fixed;left:0;right:0;bottom:0;max-height:42vh;overflow:auto;background:rgba(20,20,26,.97);border-top:1px solid #333;padding:2vh 5vw;font-size:2.2vh;line-height:1.5;display:none;font-family:Georgia,serif}
+#notes.on{display:block}
+sub,sup{font-size:.68em}
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+<div id="title"></div>
+<div id="eq"></div>
+<ol id="pts"></ol>
+<div id="notes"></div>
+<div id="help">space / → animate · ← back · A audio · B backup · N notes · P script · F fullscreen · L light</div>
+<div id="num"></div>
+<div id="aud">♪ <b>A</b> play / stop<div class="bar"><div id="audbar"></div></div></div>
+<script>
+"use strict";
+const cv=document.getElementById('cv'),ctx=cv.getContext('2d');
+let W,H,DPR;
+function resize(){DPR=window.devicePixelRatio||1;W=innerWidth;H=innerHeight;cv.width=W*DPR;cv.height=H*DPR;cv.style.width=W+'px';cv.style.height=H+'px';}
+addEventListener('resize',resize);resize();
+
+const COL={bg:'#0e0e12',fg:'#ece6d9',dim:'#55524c',blue:'#58C4DD',yel:'#FFD84D',grn:'#83C167',red:'#CC79A7',pur:'#E69F00'};
+const CMP=[COL.blue,COL.yel,COL.grn,COL.red],CMPN=['H','T','N','F'];
+const D2R=Math.PI/180,TAU=2*Math.PI;
+const hex2rgb=h=>[parseInt(h.slice(1,3),16),parseInt(h.slice(3,5),16),parseInt(h.slice(5,7),16)];
+const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),lerp=(a,b,t)=>a+(b-a)*t,ease=t=>t*t*(3-2*t);
+const rgba=(h,a)=>{const c=hex2rgb(h);return `rgba(${c[0]},${c[1]},${c[2]},${a})`;};
+function rng(seed){return function(){seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+
+/* ---------- drawing helpers ---------- */
+function txt(s,x,y,col=COL.fg,size=18,align='center',serif=true,a=1){ctx.save();ctx.globalAlpha=a;ctx.fillStyle=col;ctx.font=(serif?'italic ':'')+size+'px '+(serif?'"Latin Modern Math","STIX Two Math","Times New Roman",serif':'"Helvetica Neue",Arial,sans-serif');ctx.textAlign=align;ctx.textBaseline='middle';ctx.fillText(s,x,y);ctx.restore();}
+function seg(x1,y1,x2,y2,col,w=2,a=1,dash){ctx.save();ctx.globalAlpha=a;ctx.strokeStyle=col;ctx.lineWidth=w;if(dash)ctx.setLineDash(dash);ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();ctx.restore();}
+function dot(x,y,r,col,a=1){ctx.save();ctx.globalAlpha=a;ctx.fillStyle=col;ctx.beginPath();ctx.arc(x,y,Math.max(r,.1),0,TAU);ctx.fill();ctx.restore();}
+function box(r,col,w=1.5,a=1,dash){ctx.save();ctx.globalAlpha=a;ctx.strokeStyle=col;ctx.lineWidth=w;if(dash)ctx.setLineDash(dash);ctx.strokeRect(r.x,r.y,r.w,r.h);ctx.restore();}
+const lerpR=(a,b,t)=>({x:lerp(a.x,b.x,t),y:lerp(a.y,b.y,t),w:lerp(a.w,b.w,t),h:lerp(a.h,b.h,t)});
+
+/* ---------- colormap ---------- */
+const LUT=[];{const st=[[0,'#0e0e12'],[.22,'#1a2440'],[.48,'#245e8c'],[.72,'#58C4DD'],[.9,'#FFD84D'],[1,'#fff6d0']].map(s=>[s[0],hex2rgb(s[1])]);
+for(let i=0;i<256;i++){const v=i/255;let j=0;while(j<st.length-2&&v>st[j+1][0])j++;const a=st[j],b=st[j+1],t=(v-a[0])/(b[0]-a[0]);LUT.push([0,1,2].map(c=>lerp(a[1][c],b[1][c],t)));}}
+
+/* ---------- synthetic spectrogram: H + T + N + F ---------- */
+const TT=160,KK=72,S=new Float32Array(TT*KK),CM=[0,1,2,3].map(()=>new Float32Array(TT*KK));
+{const r=rng(7),notes=[[0,6],[55,7.6],[110,5.2]],trs=[18,47,82,108,138];
+for(let t=0;t<TT;t++){let ns=0,f0=6;for(const n of notes)if(t>=n[0]){ns=n[0];f0=n[1];}
+ const env=Math.min(1,(t-ns+1)/3)*Math.exp(-(t-ns)/110),vib=.25*Math.sin(t*.35);
+ for(let k=0;k<KK;k++){let h=0;for(let n=1;n<=10;n++){const c=n*(f0+vib);h+=Math.exp(-((k-c)**2)/.6)/Math.sqrt(n);}
+  const bump=1.4*Math.exp(-((k-24)**2)/(2*4.5*4.5)),hv=.9*h*env,fv=hv*bump;
+  let tv=0;for(const q of trs)if(t>=q)tv+=.9*Math.exp(-(t-q)/1.1)*(.5+.5*Math.exp(-k/45));
+  const nv=.1*r()+(t>60&&t<100&&k>44?.3*r():0),x=hv+fv+tv+nv+1e-9,s=1-Math.exp(-2.2*x),i=t*KK+k;
+  S[i]=s;CM[0][i]=s*hv/x;CM[1][i]=s*tv/x;CM[2][i]=s*nv/x;CM[3][i]=s*fv/x;}}}
+const sv=(t,k)=>S[clamp(t|0,0,TT-1)*KK+k];
+
+const off=document.createElement('canvas'),octx=off.getContext('2d');
+function specImg(fn,tint){if(off.width!==TT||off.height!==KK){off.width=TT;off.height=KK;}const img=octx.createImageData(TT,KK),d=img.data;
+ for(let t=0;t<TT;t++)for(let k=0;k<KK;k++){const v=fn(t,k);if(v==null)continue;const i=((KK-1-k)*TT+t)*4;
+  if(tint){const q=clamp(v*1.6);d[i]=tint[0]*q;d[i+1]=tint[1]*q;d[i+2]=tint[2]*q;}else{const c=LUT[(clamp(v)*255)|0];d[i]=c[0];d[i+1]=c[1];d[i+2]=c[2];}d[i+3]=255;}
+ octx.putImageData(img,0,0);return off;}
+function drawSpec(r,fn,tint,alpha=1,frame=true){const im=specImg(fn,tint);ctx.save();ctx.globalAlpha=alpha;ctx.imageSmoothingEnabled=false;ctx.drawImage(im,r.x,r.y,r.w,r.h);ctx.restore();
+ if(frame){box(r,'#3a3833',1);txt('t',r.x+r.w+14,r.y+r.h,COL.dim,18);txt('f',r.x-14,r.y,COL.dim,18);}}
+const tx=(r,t)=>r.x+t/TT*r.w,ky=(r,k)=>r.y+r.h-k/KK*r.h;
+function playhead(r,c){if(c>0&&c<TT)seg(tx(r,c),r.y-6,tx(r,c),r.y+r.h+6,COL.fg,1.5,.8);}
+
+/* ---------- 3D / 4D ---------- */
+function proj3(p,V){const cy=Math.cos(V.yaw),sy=Math.sin(V.yaw),cp=Math.cos(V.pitch),sp=Math.sin(V.pitch);
+ const x=p[0]*cy-p[1]*sy,y=p[0]*sy+p[1]*cy,z=p[2],x2=x*cp+z*sp,z2=-x*sp+z*cp;return{X:V.cx-y*V.s,Y:V.cy-z2*V.s,d:x2};}
+function p4(v,V){const k=3/(3-v[3]);return proj3([v[0]*k,v[1]*k,v[2]*k],V);}
+function rot4(v,a,b,ang){const c=Math.cos(ang),s=Math.sin(ang),x=v[a],y=v[b];v[a]=x*c-y*s;v[b]=x*s+y*c;}
+const dir3=(az,el)=>[Math.cos(el*D2R)*Math.cos(az*D2R),Math.cos(el*D2R)*Math.sin(az*D2R),Math.sin(el*D2R)];
+function sphereWire(cx,cy,rs,yaw,pitch){const V={cx,cy,s:rs,yaw,pitch};ctx.save();ctx.lineWidth=1;
+ const path=f=>{ctx.beginPath();for(let i=0;i<=64;i++){const q=proj3(f(i/64),V);i?ctx.lineTo(q.X,q.Y):ctx.moveTo(q.X,q.Y);}ctx.stroke();};
+ ctx.strokeStyle='rgba(236,230,217,0.12)';
+ for(let el=-60;el<=60;el+=30)path(u=>dir3(u*360,el));
+ for(let az=0;az<180;az+=30)path(u=>dir3(az,u*360));
+ ctx.strokeStyle='rgba(236,230,217,0.35)';ctx.beginPath();ctx.arc(cx,cy,rs,0,TAU);ctx.stroke();ctx.restore();return V;}
+
+const pop=m=>{let c=0;while(m){c+=m&1;m>>=1;}return c;};
+function shapePts(sh){const P=[];for(let i=0;i<16;i++){let v=[0,0,0,0];
+ if(sh===0){for(let k=0;k<4;k++)v[k]=((i>>k)&1)?.5:-.5;}
+ else if(sh===1){if(i<8){v[i>>1]=(i&1)?-1:1;}else{let cnt=0,m;for(m=0;m<16;m++)if((pop(m)&1)===0&&cnt++===i-8)break;for(let k=0;k<4;k++)v[k]=((m>>k)&1)?.5:-.5;}}
+ else{const a=Math.PI*.5*(i&3)+Math.PI*.25,b=Math.PI*.5*(i>>2)+Math.PI*.125*(i&1);v=[Math.cos(a),Math.sin(a),Math.cos(b),Math.sin(b)];}
+ const n=Math.hypot(...v);P.push(v.map(x=>x/n));}return P;}
+const SH=[shapePts(0),shapePts(1),shapePts(2)],SHN=['tesseract','24-cell','Clifford torus'];
+const TE=[];for(let i=0;i<16;i++)for(let k=0;k<4;k++){const j=i^(1<<k);if(j>i)TE.push([i,j]);}
+const DIRS=[[.8,0,0,-.6],[0,.8,.6,0],[0,-.8,0,.6],[-.8,0,-.4,-.45]];
+const GRP=(P=>{const cap=[4,4,4,4],done=Array(16).fill(false),g=Array(16);for(let it=0;it<16;it++){let best=-1e9,bi=0,bs=0;for(let i=0;i<16;i++){if(done[i])continue;for(let s=0;s<4;s++){if(!cap[s])continue;const d=P[i][0]*DIRS[s][0]+P[i][1]*DIRS[s][1]+P[i][2]*DIRS[s][2]+P[i][3]*DIRS[s][3];if(d>best){best=d;bi=i;bs=s;}}}done[bi]=true;g[bi]=bs;cap[bs]--;}return g;})(SH[0]);
+function draw4(P,V,vcol,vrad,ecol){const Q=P.map(v=>p4(v,V));
+ for(const [i,j] of TE){const c=ecol(i,j);if(c)seg(Q[i].X,Q[i].Y,Q[j].X,Q[j].Y,c[0],1.4,c[1]);}
+ for(let i=0;i<16;i++)dot(Q[i].X,Q[i].Y,vrad(i),vcol(i),Q[i].d<0?.75:1);return Q;}
+function idleTess(A,a=.25){const V={cx:W*.37,cy:H*.47,s:H*.2,yaw:.5+A.t*.1,pitch:.35};
+ const P=SH[0].map(v=>{const u=v.slice();rot4(u,0,3,A.t*.3);rot4(u,1,2,A.t*.17);return u;});
+ draw4(P,V,()=>COL.yel,()=>3,()=>[COL.blue,a]);}
+
+/* ---------- data for single slides ---------- */
+const EV=(()=>{const r=rng(3),a=[];for(let i=0;i<46;i++){const kc=Math.exp(Math.log(3)+r()*Math.log(KK/3)),w=1+r()*6;a.push({ts:r()*TT*.95,dur:4+r()*14,fa:1+r()*5,k0:Math.max(0,kc-w/2),k1:Math.min(KK,kc+w/2)});}return a;})();
+function evG(e,t){if(t<e.ts)return 0;const u=t-e.ts;if(u<=e.dur)return 1-Math.exp(-(u+1)/e.fa);return(1-Math.exp(-(e.dur+1)/e.fa))*Math.exp(-(u-e.dur)/e.fa);}
+const GL=[{ts:30,dur:40,fa:3,k0:10,k1:34},{ts:85,dur:50,fa:3,k0:36,k1:56},{ts:120,dur:25,fa:2,k0:4,k1:12}];
+const BL=(()=>{const r=rng(5),m=[];for(let k=0;k<KK;k++)m.push(k>=16&&k<44?clamp(k+Math.round(10*(2*r()-1)),0,KK-1):k);return m;})();
+const HO=(()=>{const r=rng(9),a=[];for(let i=0;i<70;i++)a.push({t0:r()*(TT-10),tw:6+r()*14,k0:r()*(KK-6),kh:4+r()*10,a:r()*.85});return a.sort((x,y)=>x.a-y.a);})();
+const RP=[{k0:18,k1:40,s0:28,L:18,p0:46,p1:130,v:1,c:COL.grn},{k0:44,k1:62,s0:70,L:12,p0:82,p1:156,v:.5,c:COL.pur}];
+const TM=(()=>{const n=128,r=rng(11),m=[];for(let k=0;k<n;k++){let v=.08+.04*r();for(let h=1;h<=13;h++)v+=Math.exp(-((k-h*9.3)**2)/2)*(.9/Math.sqrt(h))*(1+1.2*Math.exp(-((k-40)**2)/200));m.push(v);}
+ const mx=Math.max(...m),a=m.map(x=>x/mx),inv=a.map((x,k)=>{let lo=1e9,hi=0;for(let j=Math.max(0,k-6);j<=Math.min(n-1,k+6);j++){lo=Math.min(lo,a[j]);hi=Math.max(hi,a[j]);}return hi+lo-x;}),
+ pix=inv.map((x,k)=>{const b=k-k%8;let s=0;for(let j=b;j<b+8;j++)s+=inv[j];return s/8;});return{a,inv,pix};})();
+const FB=(()=>{const K=64,N=128,T=65,r=rng(21),M=[[],[],[],[]],P=[0,1,2,3].map(()=>[0,1,2].map(()=>[r()*2-1,.05+r()*.25,r()*TAU]));
+ for(let k=0;k<=K;k++){const e=P.map(c=>Math.exp(1.8*c.reduce((a,q)=>a+q[0]*Math.sin(q[1]*k+q[2]),0))),z=e.reduce((a,b)=>a+b,0);for(let s=0;s<4;s++)M[s].push(e[s]/z);}
+ const h=M.map(Ms=>{const o=[];for(let m=-(T-1)/2;m<=(T-1)/2;m++){let v=Ms[0]+Ms[K]*Math.cos(Math.PI*m);for(let k=1;k<K;k++)v+=2*Ms[k]*Math.cos(TAU*k*m/N);o.push(v/N*.5*(1+Math.cos(Math.PI*m/((T+1)/2))));}return o;});
+ let mx=0;h.forEach(o=>o.forEach(v=>{mx=Math.max(mx,Math.abs(v));}));return{K,T,M,h,mx};})();
+const PH=(()=>{const r=rng(13),a=[];for(let i=0;i<9;i++)a.push(r()*TAU);return a;})();
+const SP=(()=>{const r=rng(17),a=[];for(let i=0;i<24;i++){const sat=[];for(let j=0;j<10;j++)sat.push([2*r()-1,2*r()-1]);a.push({az:360*r()-180,el:-50+110*r(),hue:i/24*300,sat});}return a;})();
+const BX=[[0,45],[90,10],[-90,10],[180,-20]];
+const wave=t=>{let x=.35*Math.sin(TAU*90*t)+.2*Math.sin(TAU*183*t+1);for(const q of [18,47,82,108,138]){const u=t-q/TT;if(u>0)x+=.8*Math.exp(-u*260)*Math.sin(TAU*700*t);}return clamp(x,-1,1);};
+const hannL=(n,L)=>n<0||n>L?0:Math.sin(Math.PI*n/L)**2;
+function winAt(n,M,K=2048){const a=n<K-M?Math.sqrt(hannL(n,2*(K-M))):Math.sqrt(hannL(n-(K-2*M),2*M));
+ let s=0;if(n>=K-2*M){if(n<K-M){const den=Math.sqrt(hannL(n,2*(K-M)));s=den>1e-6?hannL(n-(K-2*M),2*M)/den:0;}else s=Math.sqrt(hannL(n-(K-2*M),2*M));}return[a,s,a*s];}
+
+/* ---------- slides ---------- */
+const SL=[
+{title:'Shattering sound in space',big:true,sub:'SpectralMangler and HyperVerb for 7th-order Ambisonics',eq:['<span class="name">Mattia Gabbriellini</span>'],dur:[],
+ notes:"Good afternoon. I'm Mattia Gabbriellini. In the next ten minutes I'll present two families of plug-ins I developed for 7th-order Ambisonics: SpectralMangler, a stochastic spectral processor, and HyperVerb, a four-dimensional reverberation and spatialisation system, which I'll present through its two components, Reverb4D and Exploder. All of them are built without commercial frameworks and work natively on 64 channels.",
+ draw(A){idleTess(A,.3);}},
+
+{title:'Short-time Fourier transform',sub:'SpectralMangler',dur:[4],
+ eq:['<i>X<sub>m</sub></i>[<i>k</i>] = Σ<sub><i>n</i></sub> <i>x</i>[<i>n</i> + <i>mH</i>] <i>w</i>[<i>n</i>] <i>e</i><sup>−2π<i>ikn</i>/<i>N</i></sup>','<i>N</i> = 2048, <i>H</i> = 512','<i>X<sub>m</sub></i>[<i>k</i>] = |<i>X<sub>m</sub></i>[<i>k</i>]| <i>e</i><sup><i>i</i>φ<sub><i>m</i></sub>[<i>k</i>]</sup>'],
+ notes:"Everything in SpectralMangler happens in the short-time Fourier domain. The signal is windowed, here with N equal to 2048 samples and a hop of 512, and each frame becomes a vector of complex bins: a magnitude and a phase per frequency. The spectrogram is just these frames stacked in time. The key idea of the plug-in is to treat every single bin as an independent object that can be frozen, moved, deleted, repeated, transformed and finally placed somewhere in space.",
+ draw(A){const r=A.r,p=A.pr(0),wv={x:r.x,y:r.y,w:r.w,h:r.h*.22},sp={x:r.x,y:r.y+r.h*.32,w:r.w,h:r.h*.68},c=p*TT;
+  ctx.save();ctx.strokeStyle=COL.blue;ctx.lineWidth=1.2;ctx.beginPath();for(let i=0;i<=1600;i++){const t=i/1600,X=wv.x+t*wv.w,Y=wv.y+wv.h/2-wave(t)*wv.h*.45;i?ctx.lineTo(X,Y):ctx.moveTo(X,Y);}ctx.stroke();ctx.restore();
+  txt('x[n]',wv.x-30,wv.y+wv.h/2,COL.blue,20);
+  drawSpec(sp,(t,k)=>t<c?sv(t,k):null);
+  if(p>0&&p<1){const cx=wv.x+c/TT*wv.w,ww=wv.w*10/TT;ctx.save();ctx.strokeStyle=COL.yel;ctx.fillStyle=rgba(COL.yel,.12);ctx.lineWidth=2;ctx.beginPath();
+   for(let i=0;i<=60;i++){const u=i/60,X=cx-ww+2*ww*u,Y=wv.y+wv.h-hannL(u,1)*wv.h;i?ctx.lineTo(X,Y):ctx.moveTo(X,Y);}ctx.lineTo(cx+ww,wv.y+wv.h);ctx.lineTo(cx-ww,wv.y+wv.h);ctx.fill();ctx.stroke();ctx.restore();
+   seg(cx,wv.y+wv.h,tx(sp,c),sp.y,COL.yel,1.5,.6,[4,4]);box({x:tx(sp,c)-2,y:sp.y,w:4,h:sp.h},COL.yel,1.5);}}},
+
+{title:'Stochastic events',sub:'shared by every function',dur:[6],
+ eq:['<i>n<sub>m</sub></i> ~ Pois(λ<i>H</i>/<i>f<sub>s</sub></i>)','<i>f<sub>c</sub></i> = <i>f</i><sub>lo</sub>(<i>f</i><sub>hi</sub>/<i>f</i><sub>lo</sub>)<sup><i>u</i></sup>','θ ~ U(θ<sub>min</sub>, θ<sub>max</sub>)','<i>g<sub>k</sub></i> ← <i>g<sub>k</sub></i> + (<i>a<sub>k</sub></i> − <i>g<sub>k</sub></i>)(1 − <i>e</i><sup>−<i>H</i>/τ<i>f<sub>s</sub></i></sup>)'],
+ notes:"Which bins are processed, and when, is decided by a stochastic event generator shared by all functions. In each frame the number of new events is drawn from a Poisson distribution whose rate is the user's density. Each event has a random bandwidth, a centre frequency drawn log-uniformly between two limits, a duration and a fade time. Every parameter is a min-max range, not a single value. The fade is a one-pole smoother on a per-bin gain g, shown below for one bin: this gain is the crossfade between dry and processed bin in every function.",
+ draw(A){const r=A.r,c=A.pr(0)*TT,pl={x:r.x,y:r.y,w:r.w,h:r.h*.72},gp={x:r.x,y:r.y+r.h*.8,w:r.w,h:r.h*.2},KS=30;
+  const g=(t,k)=>{let m=0;for(const e of EV)if(k>=e.k0&&k<e.k1)m=Math.max(m,evG(e,t));return m;};
+  drawSpec(pl,(t,k)=>t<c?g(t,k):null,hex2rgb(COL.yel));playhead(pl,c);
+  seg(pl.x,ky(pl,KS),pl.x+pl.w,ky(pl,KS),COL.blue,1,.5,[3,5]);txt('k',pl.x-14,ky(pl,KS),COL.blue,18);
+  seg(gp.x,gp.y+gp.h,gp.x+gp.w,gp.y+gp.h,COL.dim,1);txt('g',gp.x-14,gp.y+gp.h/2,COL.blue,20);
+  ctx.save();ctx.strokeStyle=COL.blue;ctx.lineWidth=2;ctx.beginPath();for(let i=0;i<=c*4;i++){const t=i/4,X=tx(gp,t),Y=gp.y+gp.h-g(t,KS)*gp.h;i?ctx.lineTo(X,Y):ctx.moveTo(X,Y);}ctx.stroke();ctx.restore();}},
+
+{title:'Glitch',sub:'time · freeze with running phase',dur:[1.5,5,2],
+ eq:['<i>X&#770;<sub>m</sub></i>[<i>k</i>] = (1−<i>g</i>)<i>X<sub>m</sub></i>[<i>k</i>] + <i>g</i> |<i>X<sub>c</sub></i>[<i>k</i>]| <i>e</i><sup><i>i</i>(φ<sub><i>c</i></sub> + (<i>m</i>−<i>c</i>)Δφ<sub><i>k</i></sub>)</sup>',['Δφ<sub><i>k</i></sub> = ω<sub><i>k</i></sub><i>H</i> + princarg(φ<sub><i>c</i></sub> − φ<sub><i>c</i>−1</sub> − ω<sub><i>k</i></sub><i>H</i>)',2]],
+ notes:"The first function, Glitch, freezes a region of bins at the moment of capture. A naive freeze, repeating the same complex value, would sound buzzy, because the phase would no longer advance. So at capture I estimate the instantaneous frequency of each bin with the phase-vocoder formula, and from then on the frozen phasor rotates at that frequency. Magnitude is held, phase keeps running: you hear a stable spectral snapshot that blends back into the input with the event's fade.",
+ draw(A){const e0=ease(A.pr(0)),c=A.pr(1)*TT,e2=ease(A.pr(2)),r={x:A.r.x,y:A.r.y,w:A.r.w*lerp(1,.68,e2),h:A.r.h};
+  const f=(t,k)=>{let v=sv(t,k);if(t<c)for(const e of GL)if(k>=e.k0&&k<e.k1&&t>=e.ts){const g=evG(e,t);v=(1-g)*v+g*sv(e.ts,k);}return v;};
+  drawSpec(r,f);playhead(r,c);
+  for(const e of GL){const x0=tx(r,e.ts),y0=ky(r,e.k1),hh=ky(r,e.k0)-y0;
+   if(e0>0){box({x:x0-3,y:y0,w:6,h:hh},COL.red,2,e0);seg(x0,y0-10,x0,y0+hh+10,COL.red,2.5,e0);}
+   if(c>e.ts)box({x:x0,y:y0,w:tx(r,Math.min(c,e.ts+e.dur))-x0,h:hh},COL.yel,1.5,.9);}
+  if(e2>0){const cx=A.r.x+A.r.w*.86,cy=A.r.y+A.r.h*.45,rr=Math.min(A.r.h*.3,A.r.w*.11),ph=A.t*2.4;
+   ctx.save();ctx.globalAlpha=e2;ctx.strokeStyle=COL.dim;ctx.lineWidth=1;ctx.beginPath();ctx.arc(cx,cy,rr,0,TAU);ctx.stroke();
+   ctx.strokeStyle=rgba(COL.yel,.35);ctx.lineWidth=4;ctx.beginPath();ctx.arc(cx,cy,rr,-ph,-ph+1.2);ctx.stroke();ctx.restore();
+   seg(cx,cy,cx+rr*Math.cos(.6),cy-rr*Math.sin(.6),COL.dim,2,e2,[4,4]);
+   seg(cx,cy,cx+rr*Math.cos(ph),cy-rr*Math.sin(ph),COL.yel,3,e2);dot(cx+rr*Math.cos(ph),cy-rr*Math.sin(ph),5,COL.yel,e2);
+   txt('e^{iφ}',cx,cy-rr-24,COL.yel,20,'center',true,e2);txt('+Δφ_k per hop',cx,cy+rr+26,COL.yel,18,'center',true,e2);
+   txt('naive freeze',cx+rr*.9,cy-rr*.85,COL.dim,15,'left',false,e2);
+   txt('1 kHz: 10.7 turns per frame',cx,cy+rr+56,COL.fg,17,'center',false,e2);}}},
+
+{title:'Blender',sub:'frequency · bin index remapping',dur:[3],
+ eq:['<i>X&#770;</i>[<i>k</i>] = (1−<i>g<sub>k</sub></i>)<i>X</i>[<i>k</i>] + <i>g<sub>k</sub></i> <i>X</i>[π(<i>k</i>)]','π(<i>k</i>) = <i>k</i> + <i>s</i>,  <i>s</i> ~ U[−<i>x</i>, <i>x</i>]'],
+ notes:"Blender acts on the frequency axis. Within an event, each bin k reads its content from another bin pi of k, offset by a random amount up to x bins. Colours identify the original position of each bin. This is not a pitch shift, since bins move independently: it's a local scrambling of the spectrum. Partials are exchanged, some duplicated, some lost, and the timbre becomes granular while the overall energy distribution stays roughly in place.",
+ draw(A){const r=A.r,e=ease(A.pr(0)),bw=r.w/KK,base=r.y+r.h*.92,T0=32;
+  box({x:r.x+16*bw,y:r.y,w:28*bw,h:r.h*.95},COL.dim,1,.8,[4,6]);
+  for(let k=0;k<KK;k++){const s=BL[k],x=r.x+lerp(s,k,e)*bw,h=sv(T0,s)*r.h*.85;
+   ctx.fillStyle=`hsl(${s/KK*300},65%,${s===k?45:60}%)`;ctx.fillRect(x+bw*.12,base-h,bw*.76,h);
+   if(s!==k&&e>0&&e<1){ctx.save();ctx.globalAlpha=.35*(1-Math.abs(2*e-1));ctx.strokeStyle=ctx.fillStyle;ctx.beginPath();ctx.moveTo(r.x+(s+.5)*bw,base);ctx.quadraticCurveTo(r.x+((s+k)/2+.5)*bw,base+r.h*.1,r.x+(k+.5)*bw,base);ctx.stroke();ctx.restore();}}
+  seg(r.x,base,r.x+r.w,base,COL.dim,1);txt('k',r.x+r.w+14,base,COL.dim,18);}},
+
+{title:'Poisson',sub:'presence · a cloud of muted bins',dur:[6],
+ eq:['<i>X&#770;<sub>m</sub></i>[<i>k</i>] = (1 − <i>g<sub>m</sub></i>[<i>k</i>]) <i>X<sub>m</sub></i>[<i>k</i>]','P(<i>N</i>(<i>t</i>) = <i>n</i>) = (λ<i>t</i>)<sup><i>n</i></sup> <i>e</i><sup>−λ<i>t</i></sup> / <i>n</i>!'],
+ notes:"The Poisson function is the simplest and maybe the most effective: within each event the bins are muted, multiplied by one minus g. Because events arrive as a Poisson process, the counting process on the right grows on average linearly with rate lambda, but with random gaps. Holes open and close in the time-frequency plane like a cloud. At low density it sounds like drop-outs; at high density the sound is eroded until only scattered fragments survive.",
+ draw(A){const r=A.r,p=A.pr(0),L={x:r.x,y:r.y,w:r.w*.6,h:r.h},R={x:r.x+r.w*.7,y:r.y+r.h*.1,w:r.w*.3,h:r.h*.8};
+  const G=HO.map(h=>ease(clamp((p-h.a)/.15)));
+  drawSpec(L,(t,k)=>{let v=sv(t,k);for(let i=0;i<HO.length;i++){const h=HO[i];if(G[i]>0&&t>=h.t0&&t<h.t0+h.tw&&k>=h.k0&&k<h.k0+h.kh)v*=1-G[i];}return v;});
+  seg(R.x,R.y+R.h,R.x+R.w,R.y+R.h,COL.dim,1);seg(R.x,R.y,R.x,R.y+R.h,COL.dim,1);txt('t',R.x+R.w+12,R.y+R.h,COL.dim,18);txt('N(t)',R.x,R.y-16,COL.yel,20);
+  ctx.save();ctx.strokeStyle=COL.yel;ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(R.x,R.y+R.h);let n=0;
+  for(const h of HO){if(h.a>p)break;const X=R.x+h.a/.85*R.w*.95;ctx.lineTo(X,R.y+R.h-n/HO.length*R.h);n++;ctx.lineTo(X,R.y+R.h-n/HO.length*R.h);}
+  if(p>0)ctx.lineTo(R.x+Math.min(p/.85,1)*R.w*.95,R.y+R.h-n/HO.length*R.h);ctx.stroke();ctx.restore();
+  seg(R.x,R.y+R.h,R.x+R.w*.95,R.y,COL.blue,1,.5,[4,5]);txt('λt',R.x+R.w*.95,R.y-14,COL.blue,18);}},
+
+{title:'Repeat',sub:'time · per-band spectral loops',dur:[5],
+ eq:['𝓗<sub><i>j</i></sub>[<i>k</i>] = <i>X</i>[<i>k</i>] at frame <i>j</i>, <i>j</i> mod 128','<i>X&#770;</i>[<i>k</i>] = (1−<i>g</i>)<i>X</i>[<i>k</i>] + <i>g</i> 𝓗<sub><i>r</i> + (⌊<i>h</i>⌋ mod <i>L</i>)</sub>[<i>k</i>] <i>e</i><sup><i>i</i>ω<sub><i>k</i></sub><i>jH</i></sup>','<i>h</i> ← <i>h</i> + <i>v</i>'],
+ notes:"Repeat keeps a history of the last 128 spectral frames, one every 512 samples. When an event starts, a band of bins jumps back L frames and loops that segment with its own read speed, which can be slower or faster. Phases are re-synthesised with the expected advance of each bin, so the loops stay smooth across the latency modes. Each band loops independently, so different regions of the spectrum stutter at different lengths and speeds.",
+ draw(A){const r=A.r,c=A.pr(0)*TT;
+  const f=(t,k)=>{if(t<c)for(const e of RP)if(k>=e.k0&&k<e.k1&&t>=e.p0&&t<e.p1)return sv(e.s0+Math.floor(((t-e.p0)*e.v)%e.L),k);return sv(t,k);};
+  drawSpec(r,f);playhead(r,c);
+  for(const e of RP){const y0=ky(r,e.k1),hh=ky(r,e.k0)-y0;box({x:tx(r,e.s0),y:y0,w:tx(r,e.L)-r.x,h:hh},e.c,2.5);
+   if(c>e.p0){const per=e.L/e.v;for(let t=e.p0;t<Math.min(c,e.p1);t+=per){const t1=Math.min(t+per,c,e.p1);box({x:tx(r,t),y:y0,w:tx(r,t1)-tx(r,t),h:hh},e.c,1.2,.8,[5,4]);}}}}},
+
+{title:'Transform',sub:'shape · per-bin magnitude and phase operators',dur:[2.5,2.5,3],
+ eq:['<i>X</i>[<i>k</i>] = <i>m<sub>k</sub></i> <i>e</i><sup><i>i</i>φ<sub><i>k</i></sub></sup>',['<i>m&#770;<sub>k</sub></i> = max<sub>𝒩(<i>k</i>)</sub> <i>m</i> + min<sub>𝒩(<i>k</i>)</sub> <i>m</i> − <i>m<sub>k</sub></i>',0],['<i>m&#770;<sub>k</sub></i> = ⅛ Σ<sub><i>j</i>∈<i>B</i>(<i>k</i>)</sub> <i>m<sub>j</sub></i>',1],['φ&#770; = (π/2) · round(2φ/π)',2]],
+ notes:"Transform is a bank of per-bin operators on magnitude and phase, applied to randomly selected bins. On magnitude: local inversion, where peaks become valleys within a neighbourhood of twelve bins; there are also random gains, called dice, and a reciprocal. Then pixelation, averaging blocks of eight bins, which gives a staircase, lo-fi spectrum. On phase: robot, whisper, freeze, and quantisation to multiples of ninety degrees, which you see on the right.",
+ draw(A){const r=A.r,e0=ease(A.pr(0)),e1=ease(A.pr(1)),e2=ease(A.pr(2)),L={x:r.x,y:r.y,w:r.w*.6,h:r.h*.95},n=128,base=L.y+L.h;
+  const col=e1>0?COL.grn:e0>0?COL.yel:COL.blue;
+  ctx.save();ctx.beginPath();ctx.moveTo(L.x,base);for(let k=0;k<n;k++){const v=lerp(lerp(TM.a[k],TM.inv[k],e0),TM.pix[k],e1);ctx.lineTo(L.x+k/(n-1)*L.w,base-clamp(v,0,1.1)*L.h*.85);}ctx.lineTo(L.x+L.w,base);
+  ctx.fillStyle=rgba(col,.18);ctx.fill();ctx.strokeStyle=col;ctx.lineWidth=2;ctx.stroke();ctx.restore();
+  seg(L.x,base,L.x+L.w,base,COL.dim,1);txt('k',L.x+L.w+14,base,COL.dim,18);txt('m',L.x-14,L.y,COL.dim,18);
+  const cx=r.x+r.w*.83,cy=r.y+r.h*.5,rr=Math.min(r.h*.38,r.w*.14);
+  ctx.save();ctx.strokeStyle=COL.dim;ctx.lineWidth=1;ctx.beginPath();ctx.arc(cx,cy,rr,0,TAU);ctx.stroke();ctx.restore();
+  seg(cx-rr*1.15,cy,cx+rr*1.15,cy,COL.dim,1);seg(cx,cy-rr*1.15,cx,cy+rr*1.15,COL.dim,1);
+  for(let q=0;q<4;q++)dot(cx+rr*Math.cos(q*Math.PI/2),cy-rr*Math.sin(q*Math.PI/2),5,COL.red,e2);
+  for(const a of PH){const tq=Math.round(a/(Math.PI/2))*(Math.PI/2),ang=lerp(a,tq,e2),X=cx+rr*.95*Math.cos(ang),Y=cy-rr*.95*Math.sin(ang);seg(cx,cy,X,Y,COL.pur,2,.85);dot(X,Y,3.5,COL.pur);}
+  txt('φ',cx+rr*1.25,cy-rr*.9,COL.pur,22);}},
+
+{title:'Spatial projection',sub:'one direction per bin, up to 7th order',dur:[3.5,2.5],
+ eq:['<i>P<sub>lm</sub></i>[<i>k</i>] = γ<sub><i>l</i></sub>(size) <i>e</i><sup><i>i</i>ϑ<sub><i>l</i></sub> · diff</sup> <i>Y<sub>l</sub><sup>m</sup></i>(θ<sub><i>k</i></sub>, ϕ<sub><i>k</i></sub>)','<i>Ŷ<sub>o</sub></i>[<i>k</i>] = (1−<i>w<sub>k</sub></i>) Σ<sub><i>c</i></sub> <i>B<sub>oc</sub> X<sub>c</sub></i>[<i>k</i>] + <i>w<sub>k</sub> P<sub>o</sub></i>[<i>k</i>] <i>s<sub>k</sub></i>','(<i>N</i>+1)² = 64'],
+ notes:"Now the spatial part. Every processed bin gets its own random direction, azimuth and elevation within user ranges, and is encoded in Ambisonics with real spherical harmonics up to order seven, ACN SN3D: 64 channels. A size parameter weights the orders, making the bin wider or narrower, and a diffusion parameter adds a random phase per order, which decorrelates it and turns the point into a cloud. Unprocessed bins follow the base encoding of the input, so the dry sound stays where it was.",
+ draw(A){const r=A.r,p0=A.pr(0),e1=ease(A.pr(1)),n=SP.length,bw=r.w*.28/n,base=r.y+r.h*.9;
+  const rs=Math.min(r.h*.46,r.w*.2),V=sphereWire(r.x+r.w*.68,r.y+r.h*.5,rs,.4+A.t*.2,.3);
+  for(let i=0;i<n;i++){const b=SP[i],h=sv(30,3*i)*r.h*.7,bx=r.x+i*bw,col=`hsl(${b.hue},70%,62%)`;
+   ctx.fillStyle=col;ctx.globalAlpha=.85;ctx.fillRect(bx+bw*.15,base-h,bw*.7,h);ctx.globalAlpha=1;
+   const q=ease(clamp(p0*1.6-i/n*.6));if(q<=0)continue;
+   const P=proj3(dir3(b.az,b.el),V),sx=bx+bw/2,sy=base-h,X=lerp(sx,P.X,q),Y=lerp(sy,P.Y,q)-Math.sin(q*Math.PI)*r.h*.15,a=q<1?1:(P.d<0?.35:1);
+   if(e1>0&&q>=1)for(const s of b.sat){const Q=proj3(dir3(b.az+s[0]*28*e1,b.el+s[1]*22*e1),V);dot(Q.X,Q.Y,2.5,col,.6*a*e1);}
+   dot(X,Y,5,col,a);}
+  seg(r.x,base,r.x+r.w*.28,base,COL.dim,1);}},
+
+{title:'Reverb4D',sub:'a feedback delay network on a 4D polytope',dur:[2.5,2.5],
+ eq:['<b>p</b><sub><i>i</i></sub> ∈ ℝ<sup>4</sup>, <i>i</i> = 1…16','<i>g<sub>i</sub></i> = 10<sup>−3<i>d<sub>i</sub></i> / (<i>T</i><sub>60</sub> <i>f<sub>s</sub></i>)</sup>','<b>A</b> = cos θ <b>I</b> + sin θ <b>K</b>,  <b>K</b> = [ 0  −<b>H</b><sub>8</sub> ; <b>H</b><sub>8</sub>  0 ],  <b>A</b><sup>T</sup><b>A</b> = <b>I</b>'],
+ notes:"Let's move to HyperVerb. Reverb4D is a feedback delay network with sixteen delay lines, and each line is a vertex of a four-dimensional shape: a tesseract, a 24-cell, a Clifford torus, and others. Distances on the shape, scaled by four independent sizes X, Y, Z and W, give the delay lengths, and RT60 gives each line its gain. The feedback matrix is built from a Hadamard block in skew-symmetric form, so it is orthogonal, hence lossless, for any amount of diffusion theta.",
+ draw(A){const r=A.r,e0=ease(A.pr(0)),e1=ease(A.pr(1));
+  const V={cx:r.x+r.w*.4,cy:r.y+r.h*.5,s:r.h*.28,yaw:.5+A.t*.12,pitch:.35};
+  const P=SH[0].map((v,i)=>{const u=v.map((x,k)=>lerp(lerp(x,SH[1][i][k],e0),SH[2][i][k],e1));rot4(u,0,3,A.t*.35);rot4(u,1,2,A.t*.2);return u;});
+  draw4(P,V,()=>COL.yel,()=>4,()=>[COL.blue,.55]);
+  const act=e1>.5?2:e0>.5?1:0;SHN.forEach((s,i)=>txt(s,r.x+r.w*.8,r.y+r.h*(.3+i*.15),i===act?COL.yel:COL.dim,24,'left',false));}},
+
+{title:'The silence axis',sub:'W is the dimension of silence',dur:[7],
+ eq:['<i>s<sub>i</sub></i> = ½ [1 − tanh((<i>w<sub>i</sub></i> − σ) / ε)]','<b>p</b>′ = <b>R</b><sub><i>XW</i></sub>(α) <b>p</b>','<i>x<sub>i</sub></i> ← <i>x<sub>i</sub></i> (1 − <i>a</i>(1 − <i>s<sub>i</sub></i>))'],
+ notes:"What does the fourth dimension mean acoustically? I chose W to be the axis of silence. Each line has an output gain that is a soft step along W: vertices beyond the threshold sigma are muted and, optionally, absorbed. When the shape rotates in the XW plane, vertices cross the threshold one after the other, so lines enter and leave the audible tail. The room breathes, without any modulation of the delay lengths.",
+ draw(A){const r=A.r,al=A.pr(0)*TAU,sg=.15,ep=.12,sf=w=>.5*(1-Math.tanh((w-sg)/ep));
+  const V={cx:r.x+r.w*.3,cy:r.y+r.h*.5,s:r.h*.33,yaw:.6+A.t*.08,pitch:.35};
+  const P=SH[0].map(v=>{const u=v.slice();rot4(u,0,3,al);return u;}),s=P.map(v=>sf(v[3]));
+  draw4(P,V,i=>s[i]>.5?COL.yel:COL.dim,i=>3+5*s[i],(i,j)=>[COL.blue,.08+.7*Math.min(s[i],s[j])]);
+  const G={x:r.x+r.w*.6,y:r.y+r.h*.15,w:r.w*.36,h:r.h*.65},wx=w=>G.x+(w+1)/2*G.w,sy=v=>G.y+G.h-v*G.h;
+  seg(G.x,G.y+G.h,G.x+G.w,G.y+G.h,COL.dim,1);txt('w',G.x+G.w+14,G.y+G.h,COL.dim,20);txt('s',G.x-14,G.y,COL.dim,20);
+  seg(wx(sg),G.y-10,wx(sg),G.y+G.h,COL.red,1.5,.8,[5,5]);txt('σ',wx(sg),G.y-24,COL.red,22);
+  ctx.save();ctx.strokeStyle=COL.blue;ctx.lineWidth=2;ctx.beginPath();for(let i=0;i<=100;i++){const w=-1+i/50;i?ctx.lineTo(wx(w),sy(sf(w))):ctx.moveTo(wx(w),sy(sf(w)));}ctx.stroke();ctx.restore();
+  P.forEach((v,i)=>dot(wx(clamp(v[3],-1,1)),sy(s[i]),5,s[i]>.5?COL.yel:COL.dim));}},
+
+{title:'Spectral split',sub:'harmonic · transient · noise · formant',dur:[3],
+ eq:['<i>H̃</i> = med<sub><i>t</i></sub>|<i>X</i>|,  <i>P̃</i> = med<sub><i>k</i></sub>|<i>X</i>|','<i>M<sub>H</sub></i> = <i>H̃</i>² / (<i>H̃</i>² + β²<i>P̃</i>²)','<i>M<sub>N</sub></i> = 1 − <i>M<sub>H</sub></i> − <i>M<sub>P</sub></i>','<i>M<sub>F</sub></i> = <i>M<sub>H</sub></i> · ½[1 + tanh(3(<i>d</i> − 0.4))]','Σ <i>M</i> = 1'],
+ notes:"The second part of HyperVerb needs a decomposition. The input is split into four streams by median filtering, following FitzGerald and Driedger: harmonic, transient and noise as the residual. Formants are extracted from the harmonic part through a cepstral envelope minus the spectral tilt. The masks sum to one, so the four streams add back exactly to the input. In low-latency mode each mask becomes a linear-phase FIR filter, and the filters sum to a pure delay.",
+ draw(A){const r=A.r,e=ease(A.pr(0)),c0={x:r.x+r.w*.2,y:r.y+r.h*.08,w:r.w*.6,h:r.h*.84};
+  ctx.save();ctx.globalCompositeOperation='lighter';
+  for(let s=0;s<4;s++){const g={x:r.x+r.w*(.03+.5*(s%2)),y:r.y+r.h*(.02+.52*(s>>1)),w:r.w*.44,h:r.h*.44},rc=lerpR(c0,g,e);
+   drawSpec(rc,(t,k)=>CM[s][t*KK+k],hex2rgb(CMP[s]),1,false);}
+  ctx.restore();
+  for(let s=0;s<4;s++){const g={x:r.x+r.w*(.03+.5*(s%2)),y:r.y+r.h*(.02+.52*(s>>1)),w:r.w*.44,h:r.h*.44},rc=lerpR(c0,g,e);box(rc,'#3a3833',1);txt(CMPN[s],rc.x-18,rc.y+14,CMP[s],24,'center',true,e);}}},
+
+{title:'Exploder',sub:'components on straight vectors',dur:[3,2.5],
+ eq:['<b>p</b><sub><i>s</i></sub> = <i>E</i> <b>b</b><sub><i>s</i></sub>,  <i>d</i> = ‖<b>p</b><sub><i>s</i></sub>‖','<i>G<sub>lm,s</sub></i> = <i>L<sub>s</sub></i> <i>d</i><sup> <i>l</i></sup> <i>Y<sub>l</sub><sup>m</sup></i>(<b>p̂</b><sub><i>s</i></sub>)',['direct:  <i>y<sub>s</sub></i> = <i>L<sub>s</sub> x<sub>s</sub></i>,  <i>s</i> ∈ {H, T, N, F}',1]],
+ notes:"Exploder is the purely spatial part. Each component travels on a straight vector from the centre to its own destination point, and Explode is the position along the vector. The key is directivity: near the centre a component is encoded almost omnidirectionally, because order l is weighted by d to the power l; moving outwards it becomes sharper. In Direct output mode components are not encoded at all: H, T, N and F go to channels one to four, one per loudspeaker.",
+ draw(A){const r=A.r,E=ease(A.pr(0)),e1=ease(A.pr(1)),rs=Math.min(r.h*.45,r.w*.2);
+  const V=sphereWire(r.x+r.w*.33,r.y+r.h*.5,rs,.7+A.t*.1,.3),O=proj3([0,0,0],V);
+  const Q=BX.map((b,s)=>{const d=dir3(b[0],b[1]),B=proj3(d,V),P=proj3(d.map(x=>x*E),V);
+   seg(O.X,O.Y,B.X,B.Y,CMP[s],1,.35,[4,5]);seg(O.X,O.Y,P.X,P.Y,CMP[s],2.5);
+   ctx.save();ctx.globalAlpha=.4;ctx.strokeStyle=CMP[s];ctx.beginPath();ctx.arc(P.X,P.Y,(1-E)*rs*.35+4,0,TAU);ctx.stroke();ctx.restore();
+   dot(P.X,P.Y,7,CMP[s]);txt(CMPN[s],P.X+14,P.Y-14,CMP[s],20);return P;});
+  if(e1>0)for(let s=0;s<4;s++){const sx=r.x+r.w*.82,sy=r.y+r.h*(.14+s*.24),X=lerp(Q[s].X,sx-22,e1),Y=lerp(Q[s].Y,sy,e1);
+   seg(Q[s].X,Q[s].Y,X,Y,CMP[s],2,.8);ctx.save();ctx.globalAlpha=e1;ctx.fillStyle=CMP[s];ctx.fillRect(sx-14,sy-14,18,28);ctx.beginPath();ctx.moveTo(sx+4,sy-8);ctx.lineTo(sx+20,sy-22);ctx.lineTo(sx+20,sy+22);ctx.lineTo(sx+4,sy+8);ctx.fill();ctx.restore();
+   txt(String(s+1),sx+44,sy,CMP[s],24,'center',false,e1);}}},
+
+{title:'HyperVerb',sub:'Reverb4D + Exploder: one reverb per component',dur:[3,6,8],
+ eq:['<b>v</b><sub><i>i</i></sub> = <b>R</b>(<i>t</i>) (<b>S p</b><sub><i>i</i></sub> + <i>e</i> <b>d</b><sub>σ(<i>i</i>)</sub>)',['<b>d</b><sub><i>s</i></sub> = ( √(1−<i>w</i>²) <b>u</b>(az, el), <i>w</i> )',1],['<b>R</b> ∈ SO(4):  <i>XW, YW, ZW, XY, XZ, YZ</i>',2]],
+ notes:'',
+ draw(A){const r=A.r,e=ease(A.pr(0)),m=ease(A.pr(1)),q=ease(A.pr(2))*TAU,sp=[1,.5,-.5,.25,0,-.25],pl=[[0,3],[1,3],[2,3],[0,1],[0,2],[1,2]],sg=.7,ep=.15;
+  const V={cx:r.x+r.w*.45,cy:r.y+r.h*.5,s:r.h*.22,yaw:.5+A.t*.1,pitch:.35};
+  const D=DDEF.map((d,k)=>k===1?dir4(d[0]+360*m,d[1]-30*Math.sin(m*Math.PI),d[2]+.8*Math.sin(m*Math.PI)):dir4(d[0],d[1],d[2]));
+  const rot=u=>{pl.forEach((a,j)=>rot4(u,a[0],a[1],q*sp[j]));return u;};
+  const P=SH[0].map((v,i)=>rot(v.map((x,k)=>x+e*D[GRP[i]][k]))),sl=P.map(v=>.5*(1-Math.tanh((v[3]-sg)/ep)));
+  draw4(P,V,i=>CMP[GRP[i]],i=>2+4*sl[i],(i,j)=>GRP[i]===GRP[j]?[CMP[GRP[i]],.12+.6*Math.min(sl[i],sl[j])]:[COL.fg,.1*(1-e)+.04]);
+  const O=p4([0,0,0,0],V);
+  D.forEach((d,k)=>{const Q=p4(rot(d.map(x=>x*Math.max(e,.15)*1.5)),V);seg(O.X,O.Y,Q.X,Q.Y,CMP[k],2,.85);txt(CMPN[k],Q.X+12,Q.Y-12,CMP[k],20);});}},
+
+{title:'Low-latency STFT',sub:'listens to 43 ms, answers in 5',dur:[2,2,2],
+ eq:['<i>w<sub>a</sub></i>(<i>n</i>) <i>w<sub>s</sub></i>(<i>n</i>) = Hann<sub>2<i>M</i></sub>(<i>n</i> − <i>K</i> + 2<i>M</i>)','<i>K</i> = 2048,  latency = 2<i>M</i>','<span class="sans">VST3 · CLAP · macOS · Windows · Linux · 64 ch</span>'],
+ notes:"Latency was the main issue with a 2048-point STFT: with symmetric windows every output sample depends on the whole frame, so the latency is 2048 samples, 43 milliseconds. Following Mauler and Martin, I use asymmetric windows. The analysis window stays 2048 samples long, so the frequency resolution is unchanged, but it falls quickly over the last M samples; the synthesis window is non-zero only over the last 2M. Their product is a Hann window of length 2M at the end of the frame, so overlap-add with hop M is exact and the latency drops to 2M: down to about five milliseconds. The price is four times more FFTs per second, so processing is multithreaded across channels.",
+ draw(A){const r=A.r,Ms=[1024,512,256,128];let a=0,b=0,t=0;
+  for(let j=0;j<3;j++){const pj=A.pr(j);if(pj>=1){a=b=j+1;}else if(pj>0){a=j;b=j+1;t=ease(pj);}}
+  const G={x:r.x+r.w*.05,y:r.y+r.h*.05,w:r.w*.9,h:r.h*.78},X=n=>G.x+n/2048*G.w,Y=v=>G.y+G.h-v*G.h*.9;
+  const cs=[COL.blue,COL.yel,COL.grn];
+  for(let c=2;c>=0;c--){ctx.save();ctx.strokeStyle=cs[c];ctx.lineWidth=c===2?3:2;ctx.beginPath();
+   for(let i=0;i<=512;i++){const n=i*4,v=lerp(winAt(n,Ms[a])[c],winAt(n,Ms[b])[c],t);i?ctx.lineTo(X(n),Y(v)):ctx.moveTo(X(n),Y(v));}ctx.stroke();
+   if(c===2){ctx.lineTo(X(2048),Y(0));ctx.lineTo(X(0),Y(0));ctx.fillStyle=rgba(COL.grn,.15);ctx.fill();}ctx.restore();}
+  seg(G.x,Y(0),G.x+G.w,Y(0),COL.dim,1);txt('n',G.x+G.w+14,Y(0),COL.dim,18);
+  txt('w_a',G.x+G.w*.1,G.y,COL.blue,22,'left');txt('w_s',G.x+G.w*.1+70,G.y,COL.yel,22,'left');txt('w_a·w_s',G.x+G.w*.1+140,G.y,COL.grn,22,'left');
+  const M=Math.round(lerp(Ms[a],Ms[b],t));txt(`M = ${M}   latency 2M = ${(2*M/48).toFixed(1)} ms @ 48 kHz`,G.x+G.w,Y(0)+30,COL.fg,24,'right',false);}},
+
+{title:'Low-latency split',sub:'HyperVerb · Exploder: filter-bank equalizer',dur:[2.5,2.5,3],
+ eq:['<i>h<sub>s</sub></i>[<i>n</i>] = <i>w<sub>T</sub></i>[<i>n</i>] · IFFT(<i>M<sub>s</sub></i>)',['Σ<sub><i>s</i></sub> <i>M<sub>s</sub></i>(<i>k</i>) = 1  ⇒  Σ<sub><i>s</i></sub> <i>h<sub>s</sub></i>[<i>n</i>] = δ[<i>n</i> − (<i>T</i>−1)/2]',2],'<i>T</i> = 513  →  256 samples ≈ 5.3 ms','<span class="sans">C++ · DPF · VST3 · CLAP · macOS · Windows · Linux · 64 ch</span>'],
+ notes:"HyperVerb and Exploder use a different trick for the four-way split. The masks are still estimated on 2048-point frames, as you see on the left, and at every frequency they sum to one. But the signal is not resynthesised by overlap-add: each mask is turned into a linear-phase FIR filter, its inverse FFT windowed to T taps, and applied directly in the time domain. Since the masks sum to one, the four impulse responses sum to a single delayed impulse: the decomposition is still exact, and the latency is (T minus 1) over 2, about five milliseconds with 513 taps. All plug-ins are written in C++ with the DISTRHO Plugin Framework, as VST3 and CLAP, for macOS, Windows and Linux.",
+ draw(A){const r=A.r,e0=A.pr(0),e1=ease(A.pr(1)),e2=ease(A.pr(2)),K=FB.K,T=FB.T;
+  const MR={x:r.x,y:r.y+r.h*.08,w:r.w*.4,h:r.h*.8},kx=k=>MR.x+k/K*MR.w,my=v=>MR.y+MR.h-v*MR.h,km=Math.floor(e0*K);
+  if(km>0){let prev=new Array(K+1).fill(0);
+   for(let s=0;s<4;s++){const acc=prev.map((v,k)=>v+FB.M[s][k]);ctx.save();ctx.beginPath();
+    for(let k=0;k<=km;k++)k?ctx.lineTo(kx(k),my(acc[k])):ctx.moveTo(kx(k),my(acc[k]));
+    for(let k=km;k>=0;k--)ctx.lineTo(kx(k),my(prev[k]));
+    ctx.closePath();ctx.fillStyle=rgba(CMP[s],.6);ctx.fill();ctx.restore();prev=acc;}}
+  seg(MR.x,my(0),MR.x+MR.w,my(0),COL.dim,1);seg(MR.x,my(1),MR.x+MR.w,my(1),COL.fg,1,.5,[4,5]);
+  txt('1',MR.x-14,my(1),COL.fg,18);txt('k',MR.x+MR.w+14,my(0),COL.dim,18);txt('M_s',MR.x,MR.y-18,COL.dim,20,'left');
+  const RX=r.x+r.w*.52,RW=r.w*.46,A0=r.h*.09/FB.mx,mY=r.y+r.h*.75,nx=m=>RX+m/(T-1)*RW;
+  if(e1>0&&e2<1)txt('IFFT · w_T  →',r.x+r.w*.46,r.y+r.h*.45,COL.fg,20,'center',true,e1*(1-e2));
+  for(let s=0;s<4;s++){const y=lerp(r.y+r.h*(.14+s*.21),mY,e2),a=e1*(1-.75*e2);if(a<=0)continue;
+   seg(RX,y,RX+RW,y,COL.dim,1,a);txt(CMPN[s],RX-18,y,CMP[s],22,'center',true,a*(1-e2));
+   for(let m=0;m<T;m++){const Y=y-FB.h[s][m]*A0*e1;seg(nx(m),y,nx(m),Y,CMP[s],2,a);dot(nx(m),Y,2.2,CMP[s],a);}}
+  if(e2>0){for(let m=0;m<T;m++){let v=0;for(let s=0;s<4;s++)v+=FB.h[s][m];const Y=mY-v*A0;seg(nx(m),mY,nx(m),Y,COL.fg,2.5,e2);dot(nx(m),Y,3,COL.fg,e2);}
+   const c=nx((T-1)/2);txt('(T−1)/2',c,mY+22,COL.yel,20,'center',true,e2);txt('δ',c+16,mY-A0,COL.yel,24,'left',true,e2);}}},
+
+{title:'Thank you',sub:'questions?',eq:['<span class="cta">Got an idea for a new plugin? Let’s build it together.</span><br><span class="mail">Mattia Gabbriellini  ·  mattia.gabbriellini@consli.it</span>'],dur:[],
+ notes:"Thank you. If this talk gave you an idea for a new plugin, come and talk to me: let's build it together. The QR code links to the project, and my email is below. I'm happy to take questions.",
+ draw(A){const r=A.r,s=r.h*1.02,x=r.x+r.w*.5-s/2,y=r.y+r.h*.5-s/2;
+  box({x,y,w:s,h:s},COL.fg,3);txt('QR',x+s/2,y+s/2,COL.dim,s*.18,'center',false);}}
+];
+
+/* ---------- helpers for the new slides ---------- */
+const DDEF=[[0,0,-.6],[90,36.87,0],[-90,0,.6],[180,-26.57,-.45]];      // HyperVerb default directions (az, el, w)
+const dir4=(az,el,w)=>{const r=Math.sqrt(1-w*w),a=az*D2R,e=el*D2R;return[r*Math.cos(e)*Math.cos(a),r*Math.cos(e)*Math.sin(a),r*Math.sin(e),w];};
+const DOME=(()=>{const a=[];for(let i=0;i<48;i++)a.push([i*137.508,Math.asin(i/48)/D2R]);return a;})();
+function pipeRow(r,y,items,col,a){const bw=r.w*.18,g=r.w*.05;items.forEach((t,i)=>{const x=r.x+i*(bw+g);
+ ctx.save();ctx.globalAlpha=a;ctx.strokeStyle=col;ctx.lineWidth=2;ctx.strokeRect(x,y,bw,44);ctx.restore();
+ txt(t,x+bw/2,y+22,col,17,'center',false,a);if(i<items.length-1)seg(x+bw+6,y+22,x+bw+g-6,y+22,col,2,a);});}
+
+SL.push(
+{title:'Over thirty years of spectral space',sub:'from bands to bins',dur:[4,2,2],
+ eq:['<span class="sans"><i>“the spectrum exists as a whole only virtually, in the concert space”</i>  — R. Normandeau</span>'],
+ draw(A){const r=A.r,p=A.pr(0),e1=ease(A.pr(1)),e2=ease(A.pr(2)),B={x:r.x,y:r.y+r.h*.02,w:r.w,h:r.h*.2};
+  const st=[[1,'one source, one direction'],[16,'Normandeau · 4–16 bands'],[128,'Torchia & Lippe · 64–128 bands'],[1025,'SpectralMangler · 1025 bins']];
+  const f=p*3,j=Math.min(2,Math.floor(f)),u=ease(clamp(f-j)),n=Math.max(1,Math.round(st[j][0]*Math.pow(st[j+1][0]/st[j][0],u))),lab=st[u>.5?j+1:j];
+  for(let i=0;i<n;i++){ctx.fillStyle=`hsl(${i/n*300},62%,55%)`;ctx.fillRect(B.x+i/n*B.w,B.y,Math.max(B.w/n-(n<200?1.5:0),.6),B.h);}
+  box(B,'#3a3833',1);txt('f',B.x+B.w+14,B.y+B.h/2,COL.dim,18);
+  txt(String(n),B.x+B.w/2,B.y+B.h+34,COL.yel,34,'center',false);txt(lab[1],B.x+B.w/2,B.y+B.h+68,COL.fg,20,'center',false);
+  if(e1>0){pipeRow(r,r.y+r.h*.62,['stereo FX','encoder','routing','64 ch'],COL.dim,e1);txt('today',r.x-10,r.y+r.h*.62+22,COL.dim,16,'right',false,e1);}
+  if(e2>0){pipeRow(r,r.y+r.h*.84,['spatial FX','64 ch'],COL.yel,e2);txt('here',r.x-10,r.y+r.h*.84+22,COL.yel,16,'right',false,e2);}}},
+
+{title:'The fourth dimension',sub:'what a fourth dimension means for listening',dur:[6],
+ eq:['<i>r</i>(<i>h</i>) = √(<i>R</i>² − <i>h</i>²)'],
+ draw(A){const r=A.r,p=A.pr(0),cx=r.x+r.w*.3,cy=r.y+r.h*.62,R=r.h*.22,h=lerp(1.7,-1.7,p)*R,pw=r.w*.27,ph=r.h*.2,sy=cy-h;
+  const rc=Math.abs(h)<R?Math.sqrt(R*R-h*h):0;
+  const sphere=a=>{ctx.save();ctx.globalAlpha=a;const g=ctx.createRadialGradient(cx-R*.35,sy-R*.35,R*.1,cx,sy,R);g.addColorStop(0,'#9fdcef');g.addColorStop(1,'#245e8c');ctx.fillStyle=g;ctx.beginPath();ctx.arc(cx,sy,R,0,TAU);ctx.fill();ctx.restore();};
+  if(h<0)sphere(.35);
+  ctx.save();ctx.fillStyle='rgba(236,230,217,0.10)';ctx.strokeStyle='rgba(236,230,217,0.5)';ctx.lineWidth=1.5;ctx.beginPath();
+  ctx.moveTo(cx-pw,cy+ph/2);ctx.lineTo(cx-pw*.55,cy-ph/2);ctx.lineTo(cx+pw,cy-ph/2);ctx.lineTo(cx+pw*.55,cy+ph/2);ctx.closePath();ctx.fill();ctx.stroke();ctx.restore();
+  if(h>=0)sphere(.55);
+  if(rc>0){ctx.save();ctx.strokeStyle=COL.yel;ctx.lineWidth=3;ctx.beginPath();ctx.ellipse(cx,cy,rc,rc*.3,0,0,TAU);ctx.stroke();ctx.restore();}
+  const Fr={x:r.x+r.w*.66,y:r.y+r.h*.22,w:r.h*.6,h:r.h*.6};box(Fr,'rgba(236,230,217,0.5)',1.5);
+  txt('inside the plane',Fr.x+Fr.w/2,Fr.y-18,COL.dim,17,'center',false);
+  if(rc>0)dot(Fr.x+Fr.w/2,Fr.y+Fr.h/2,rc/R*Fr.w*.42,COL.yel,.9);}},
+
+{title:'Help me take it further',sub:'what is done, and what I need',dur:[],
+ eq:['<span class="sans">Done: SpectralMangler · Reverb4D · Exploder · HyperVerb  —  VST3 / CLAP, up to 64 channels</span>'],
+ draw(A){const r=A.r,V=sphereWire(r.x+r.w*.45,r.y+r.h*.55,Math.min(r.h*.48,r.w*.3),.5+A.t*.08,.35);
+  DOME.forEach(d=>{const Q=proj3(dir3(d[0],d[1]),V);dot(Q.X,Q.Y,4,COL.yel,Q.d<0?.3:.9);});
+  const L=proj3([0,0,0],V);dot(L.X,L.Y,6,COL.fg);}}
+);
+
+/* ---------- order of the talk (follows Discorso_en_v3) + backup slides ---------- */
+{const ORDER=['Shattering sound in space','Over thirty years of spectral space','Short-time Fourier transform','Stochastic events',
+ 'Glitch','Repeat','Blender','Poisson','Transform','Spatial projection','Reverb4D','The fourth dimension','The silence axis',
+ 'Spectral split','Exploder','HyperVerb','Low-latency STFT','Help me take it further','Thank you','Low-latency split'];
+ const BYT=Object.fromEntries(SL.map(x=>[x.title,x]));SL.length=0;ORDER.forEach(t=>{if(!BYT[t])throw new Error('missing slide '+t);SL.push(BYT[t]);});
+ BYT['Low-latency split'].backup=true;}
+const NMAIN=SL.filter(x=>!x.backup).length;
+
+/* ---------- key points (max 3 per slide; [text, step, delay] = appears with that animation) ---------- */
+const PT={
+'Shattering sound in space':['Spectral processing that happens in space','SpectralMangler · Reverb4D · Exploder · HyperVerb','Native 7th-order Ambisonics: 64 channels'],
+'Over thirty years of spectral space':['Spectral spatialisation since the 1990s',['Control: 1025 bins per frame',0,2.5],['Workflow: space comes after sound',1]],
+'Short-time Fourier transform':[['Analysis frames of N = 2048, hop H = 512',0],'Each bin = magnitude + phase','Every bin is an independent object'],
+'Stochastic events':[['Event count per frame is Poisson-distributed',0],'Band, duration and fade drawn from min–max ranges',['A per-bin gain g crossfades dry and processed',0,1.5]],
+'Glitch':[['Captures a band of the spectrum at one frame',0],['Holds magnitude, keeps phase advancing',1],['1 kHz partial: 10.7 phase turns per frame',2]],
+'Repeat':['Memory: the last 1.5 s of spectrum',['Each band loops its own segment of length L',0],['Independent read speed v per event',0,1.5]],
+'Blender':[['Each bin reads from a randomly offset bin',0],['Partials swapped, duplicated or lost',0,1.5],'Local scrambling, not a pitch shift'],
+'Poisson':[['Bins inside an event are muted',0],['Events arrive as a Poisson process',0,1.5],'Density: from drop-outs to erosion'],
+'Transform':[['Magnitude: inversion, dice, reciprocal',0],['Pixelation: mean over 8-bin blocks',1],['Phase: from robotic to whispered',2]],
+'Spatial projection':[['A random direction per processed bin',0],['Size and diffusion: point or cloud',1],'≈ 384 000 bins per second, each free to fly'],
+'Reverb4D':['16-line FDN, one line per 4D vertex','Distances on the shape set the delays',['The 24-cell has no 3D equivalent',0]],
+'The fourth dimension':[['A sphere crosses a plane: point, circle, nothing',0],['One dimension up: a 4D shape crosses our space',0,3],['Our 3D space is the audible slice',0,4.5]],
+'The silence axis':['W is the axis of silence','A soft threshold σ mutes lines beyond it',['Rotation: lines enter and leave the tail',0]],
+'Spectral split':[['Median filtering: harmonic / transient / noise',0],['Formants from the cepstral envelope',0,1],['Masks sum to 1: exact reconstruction',0,2]],
+'Exploder':[['Each component moves on a vector from the centre',0],['Directivity grows with distance (d<sup>l</sup>)',0,1.5],['Direct out: H / T / N / F on channels 1–4',1]],
+'HyperVerb':['Each component feeds its own cell of 4 lines',['Choose each cell’s direction: Az · El · W',1],['Rotate: each reverb meets silence at its own moment',2]],
+'Low-latency STFT':['Listens to 43 ms, answers in 5',['Long analysis window: same resolution',0],['Hop M: 4× more FFTs → multithreading',2]],
+'Help me take it further':['Venues with HOA domes: test it live','Composers: use it in a new piece','Testers: Windows, Linux, other DAWs'],
+'Thank you':['Chance controls a thousand bins','The fourth dimension is silence','Each component gets its own reverb'],
+'Low-latency split':[['Masks still estimated on 2048-point frames',0],['Each mask → linear-phase FIR (IFFT · window)',1],['Masks sum to 1 → filters sum to a pure delay',2]]};
+
+/* ---------- audio examples (Media/, key A) ---------- */
+const AUD={'Shattering sound in space':'All 2.wav','Short-time Fourier transform':'Original.wav','Glitch':'Glitch 2.wav','Repeat':'Repeat 2.wav',
+ 'Blender':'Blender 2.wav','Poisson':'Poisson 2.wav','Transform':'Transform 2.wav','Spatial projection':'All 2.wav',
+ 'The silence axis':'4d 2.wav','Exploder':'Exploder 2.wav','HyperVerb':'Explode4d 2.wav'};
+
+/* ---------- speaker notes = Discorso_en_v3 ---------- */
+const NOTES={
+'Shattering sound in space':"[A ▶ audio first] What you just heard was a single voice. Nothing was moved after processing. The processing itself was spatial. Good morning, I'm Mattia Gabbriellini. Today: two plugins for seventh-order Ambisonics, SpectralMangler and HyperVerb.",
+'Over thirty years of spectral space':"Spreading a spectrum across loudspeakers is not new. Lippe and Settel did it in the nineties. Torchia and Lippe scattered 64 or more bands across multichannel arrays. Kim-Boyle drove spectral bands with flocking algorithms. Normandeau called it timbre spatialisation, splitting sounds into four to sixteen bands. In his words, \"the spectrum exists as a whole only virtually, in the concert space.\" [▶] Two problems remain. The first is control. A 2048-point frame has 1025 bins. Nobody can draw a thousand trajectories by hand. [▶] The second is workflow. We still process in stereo, then decide where the sound goes. Live, that means parallel tracks, filter chains, encoders and complex routing. [▶] My answer: chance controls the bins, and space is part of processing.",
+'Short-time Fourier transform':"[▶] You all know the STFT; SpectralMangler treats each bin as an independent object. [A ▶ dry source] This is the source I'll use for every example.",
+'Stochastic events':"Who decides which bins change, and when? A Poisson process, like raindrops on a roof. [▶] Density sets the average; each drop's timing stays unpredictable. Each event draws a band, a duration and a fade, within user ranges. The fade crossfades dry and processed sound, so there are no clicks. Events drive five effects in series, grouped by what they change.",
+'Glitch':"Time. [▶] Glitch freezes a band of bins: [▶] amplitudes hold, the spectrum stands still. [▶] Here's the counterintuitive part. To sound still, a frozen 1 kHz partial must keep spinning. Its phase turns more than ten times between two frames. Freeze the phase, and you get a metallic buzz. So Glitch estimates each bin's instantaneous frequency, and keeps the phase rotating. [A ▶]",
+'Repeat':"Repeat keeps the last second and a half of spectrum. [▶] Each event loops a band of that memory, at its own speed. The spectrum stutters in different places, at different rhythms. [A ▶]",
+'Blender':"Frequency: Blender. [▶] Each bin reads a nearby bin, chosen at random. Partials swap, duplicate or vanish; the envelope stays roughly in place. [A ▶]",
+'Poisson':"Presence: Poisson. [▶] Inside each event, bins are muted. Holes open and close like a cloud, until the sound erodes into fragments. [A ▶]",
+'Transform':"Shape: Transform. [▶] It inverts peaks into troughs, [▶] pixelates the spectrum, [▶] and pushes phase toward robotic or whispered. [A ▶]",
+'Spatial projection':"Now the central point. [▶] Each processed bin gets its own direction, encoded up to seventh order. [▶] Size makes it a sharp point or a broad patch. Diffusion spreads it into a cloud. Unprocessed bins stay where the source is. Imagine a LEGO model hitting the floor. Some pieces fly off in different directions; the rest stays intact. Here, the pieces are bins, flying only within the region you choose. When the event ends, they snap back into place. At its lowest latency, that's about 384,000 bins per second, each free to fly. [A ▶ the opening clip again]",
+'Reverb4D':"HyperVerb combines two plugins: Reverb4D and Exploder. In 1982, Stautner and Puckette assigned each delay line to a loudspeaker. Reverb4D assigns each line to a vertex of a four-dimensional shape. Sixteen lines, sixteen vertices: a hypercube, [▶] a 24-cell, [▶] a Clifford torus. Distances on the shape set the delays; change the shape, change the room. The 24-cell is strange: it has no three-dimensional equivalent. So it's a room that cannot exist in our space.",
+'The fourth dimension':"But what does a fourth dimension mean for listening? [▶] Imagine a sphere passing through a plane. Someone in the plane sees a point, a growing circle, then nothing. Now go up one dimension.",
+'The silence axis':"In Reverb4D, the fourth axis, W, is silence. Lines beyond a threshold on W are muted. [▶] As the shape rotates, vertices enter and leave our slice of space. Tails vanish and return from other directions, while delay lengths never change. The room breathes. [A ▶]",
+'Spectral split':"Exploder asks a different question. Can a sound split into parts that behave differently in space? [▶] It separates harmonics, transients, noise and formants, with median filtering and cepstral envelopes. The four parts always sum back to the exact input.",
+'Exploder':"[▶] Each part travels along its own vector, from the centre outwards. Near the centre it's enveloping; farther out, it becomes a focused point. [▶] Without HOA, direct mode sends each part to its own loudspeaker. [A ▶]",
+'HyperVerb':"HyperVerb joins both ideas. [▶] Each component feeds its own cell of four delay lines. [▶] You choose where each cell goes: azimuth, elevation, and W. W decides how close it sits to silence. So each component gets its own reverb, in its own region of space. Automate a direction, and that reverb moves on its own. [▶] Rotate the shape, and each reverb crosses the silence axis at its own moment. Tails vanish from one region and return in another. [A ▶]",
+'Low-latency STFT':"One number matters for live use. The plugin listens to 43 milliseconds of sound, but answers in 5. [▶] Asymmetric windows keep the long analysis window, so resolution stays the same. [▶ ▶] Only the short synthesis window sets the latency. Everything runs as VST3 and CLAP, on macOS, Windows and Linux.",
+'Help me take it further':"The four plugins work today, on three platforms. Now I need three things. Venues with HOA domes, to test them live. Composers, to use them in a piece. And testers on Windows, Linux and other DAWs.",
+'Thank you':"For thirty years, spectral space needed a hand on every band. Here, chance takes care of the bins, and space is part of the sound. Thank you. If this talk gave you an idea for a new plugin, let's build it together. The QR code links to the project; my email is below.",
+'Low-latency split':"(Backup for Q&A.) The component split uses a different trick. Each mask becomes a linear-phase filter that runs directly in the time domain. The masks sum to one, so reconstruction stays exact. Latency is again about 5 milliseconds."};
+SL.forEach(x=>{if(NOTES[x.title])x.notes=NOTES[x.title];});
+
+/* ---------- runtime ---------- */
+let cur=0,step=0,anim=false,t0=0,p=0;
+const now=()=>performance.now()/1000;
+function pr(j){if(step>j)return 1;if(anim&&step===j)return p;return 0;}
+const elT=document.getElementById('title'),elE=document.getElementById('eq'),elN=document.getElementById('notes'),elNum=document.getElementById('num');
+function updEq(){document.querySelectorAll('#eq .st,#pts .st').forEach(el=>{const j=+el.dataset.s;el.classList.toggle('on',step>j||(anim&&step===j));});}
+const item=(x,tag)=>{if(!Array.isArray(x))return`<${tag}>${x}</${tag}>`;return`<${tag} class="st" data-s="${x[1]}" style="--d:${x[2]||0}s">${x[0]}</${tag}>`;};
+const au=new Audio(),elA=document.getElementById('aud'),elAB=document.getElementById('audbar');
+function setAud(){const f=AUD[SL[cur].title];au.pause();elAB.style.width='0';elA.style.display=f?'block':'none';if(f){au.src='Media/'+encodeURIComponent(f);au.load();}}
+function toggleAud(){if(!AUD[SL[cur].title])return;if(au.paused){au.currentTime=0;au.play();}else au.pause();}
+function go(i){cur=clamp(i,0,SL.length-1);step=0;anim=false;p=0;const s=SL[cur];
+ elT.className=s.big?'big':'';elT.innerHTML=s.title+(s.sub?'<small>'+s.sub+'</small>':'');
+ elE.innerHTML=s.eq.map(e=>item(e,'span')).join('');
+ const ord=x=>Array.isArray(x)?1+x[1]*100+(x[2]||0):0;   // fissi prima, poi animati in ordine di comparsa
+ document.getElementById('pts').innerHTML=(PT[s.title]||[]).map((x,i)=>[x,i]).sort((a,b)=>ord(a[0])-ord(b[0])||a[1]-b[1]).map(a=>item(a[0],'li')).join('');
+ elN.textContent=s.notes;elNum.textContent=s.backup?'backup':(cur+1)+' / '+NMAIN;setAud();requestAnimationFrame(updEq);}
+function advance(){const s=SL[cur];if(anim){anim=false;step++;updEq();return;}if(step<s.dur.length){anim=true;t0=now();p=0;updEq();}else if(cur<SL.length-1&&(s.backup||!SL[cur+1].backup))go(cur+1);}
+function printScript(){const w=window.open('','_blank');if(!w)return;w.document.write('<html><head><meta charset="utf-8"><title>Script</title><style>body{font-family:Georgia,serif;max-width:46em;margin:3em auto;line-height:1.6}h3{font-family:Helvetica,Arial,sans-serif;margin-top:2em}</style></head><body><h1>SpectralMangler · HyperVerb — talk script</h1>'+SL.filter(s=>!s.backup).map((s,i)=>`<h3>${i+1}. ${s.title}</h3><p>${s.notes}</p>`).join('')+'</body></html>');w.document.close();}
+addEventListener('keydown',e=>{const k=e.key;
+ if(k===' '||k==='ArrowRight'||k==='PageDown'||k==='Enter'){e.preventDefault();advance();}
+ else if(k==='ArrowLeft'||k==='PageUp'||k==='Backspace'){e.preventDefault();go(cur-1);}
+ else if(k==='Home')go(0);else if(k==='End')go(NMAIN-1);
+ else if(k==='r'||k==='R')go(cur);
+ else if(k==='a'||k==='A')toggleAud();
+ else if(k==='b'||k==='B')go(cur+1);
+ else if(k==='n'||k==='N')elN.classList.toggle('on');
+ else if(k==='l'||k==='L')document.body.classList.toggle('light');
+ else if(k==='p'||k==='P')printScript();
+ else if(k==='f'||k==='F'){document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();}
+ else if(k==='h'||k==='H'){const h=document.getElementById('help');h.style.display=h.style.display==='none'?'':'none';}});
+cv.addEventListener('click',advance);
+function frame(){const t=now(),s=SL[cur];
+ if(anim){p=clamp((t-t0)/s.dur[step]);if(p>=1){anim=false;step++;p=0;updEq();}}
+ if(au.duration)elAB.style.width=(100*au.currentTime/au.duration)+'%';
+ ctx.setTransform(DPR,0,0,DPR,0,0);ctx.fillStyle=COL.bg;ctx.fillRect(0,0,W,H);
+ s.draw({pr,t,r:{x:W*.05,y:H*.17,w:W*.64,h:H*.55}});requestAnimationFrame(frame);}
+go(0);requestAnimationFrame(frame);
+</script>
+</body>
+</html>

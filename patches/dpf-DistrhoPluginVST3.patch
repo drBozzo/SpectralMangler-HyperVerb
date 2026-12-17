@@ -1,0 +1,17 @@
+diff --git a/distrho/src/DistrhoPluginVST3.cpp b/distrho/src/DistrhoPluginVST3.cpp
+index 7295c892..1df83332 100644
+--- a/distrho/src/DistrhoPluginVST3.cpp
++++ b/distrho/src/DistrhoPluginVST3.cpp
+@@ -1719,7 +1719,12 @@ public:
+         if (rindex < kVst3InternalParameterCount)
+         {
+             const uint32_t index = static_cast<uint32_t>(rindex - kVst3InternalParameterMidiCC_start);
++           #ifdef DPF_VST3_HIDE_MIDI_CC_PARAMS
++            // patch locale (GeoSynth): i CC restano mappati ma non compaiono tra le automazioni dell'host
++            info->flags = V3_PARAM_IS_HIDDEN;
++           #else
+             info->flags = V3_PARAM_CAN_AUTOMATE | V3_PARAM_IS_HIDDEN;
++           #endif
+             info->step_count = 127;
+             char ccstr[24];
+             snprintf(ccstr, sizeof(ccstr), "MIDI Ch. %d CC %d", static_cast<uint8_t>(index / 130) + 1, index % 130);

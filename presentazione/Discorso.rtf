@@ -1,0 +1,50 @@
+{\rtf1\ansi\ansicpg1252\cocoartf2870
+\cocoatextscaling0\cocoaplatform0{\fonttbl\f0\fswiss\fcharset0 Helvetica;}
+{\colortbl;\red255\green255\blue255;}
+{\*\expandedcolortbl;;}
+\paperw11900\paperh16840\margl1440\margr1440\vieww11520\viewh8400\viewkind0
+\pard\tx720\tx1440\tx2160\tx2880\tx3600\tx4320\tx5040\tx5760\tx6480\tx7200\tx7920\tx8640\pardirnatural\partightenfactor0
+
+\f0\fs24 \cf0 Buongiorno e grazie per essere qui.\
+\
+Oggi vorrei presentarvi due plugin multi-effetto concepiti per il 7\'b0 ordine di ambisonics.\
+\
+Come ben saprete, l\'92ambisonics \'e8 una tecnica che consente di collocare fonti sonore in uno spazio 3d, e pi\'f9 alto \'e8 l\'92ordine, pi\'f9 puntiforme pu\'f2 essere la fonte.\
+\
+Ad oggi per\'f2, lavorare in ambisonics per la composizione ed il live electronics richiede di effettuare il processing dei suoni in modalit\'e0 stereofonica, e poi decidere in seguito dove collocare la fonte sonora, ed in contesti live ci\'f2 pu\'f2 essere interpretato come un incubo di filtri, tracce parallele e routing complessi.\
+\
+Lo scopo di questa suite \'e8 quello di dare uno strumento che consideri la spazializzazione ambisonica come parte integrante del processing.\
+\
+Entrambi i plugin lavorano agendo direttamente sulle finestre della STFT, e considerano ogni bin come un oggetto a s\'e9 stante.\
+\
+Spectral Mangler \'e8 il primo multi-effetto, e lavora secondo un principio stocastico sia per la selezione che per la distribuzione spaziale dei bin, ed \'e8 composto da quattro effetti che lavorano in parallelo.\
+\
+Glitch identifica gruppi di bin all\'92interno di un intervallo di frequenze, ne congela i valori di magnitudo nelle finestre successive, e conserva le relazioni di fase della nuova finestra di analisi.\
+\
+Blender modifica la mappatura degli indici dei bin, ridistribuendo casualmente i valori di magnitudo nella soglia. Cos\'ec facendo pu\'f2 capitare che alcune parziali si spostino, si duplichino o non vengano lette.\
+\
+Poisson usa una matrice di Poisson per erodere lo spettro, mutando gruppi sempre pi\'f9 ampi o diffusi di bin.\
+\
+Repeat congela parti dello spettro degli ultimi eventi per poi mandarle in loop ognuna con la propria velocit\'e0 di lettura.\
+\
+Transform \'e8 meno amorevole dei suoi fratelli, ed agisce in maniera pi\'f9 violenta sia sulla magnitudine che sulla fase. Consente di  invertire o reciprocare i valori energetici nei bin, fare da bitcrusher spettrale, e bloccare la fase.\
+\
+Durante il processing, ogni blocco di bin viene indirizzato verso un diverso punto nello spazio ambisonico.\
+\
+Reverb4D \'e8 un feedback delay network che utilizza un politopo a quattro dimensioni spaziali per tarare le linee di ritardo.\
+\
+Nei preset sono presenti vari politopi, e la loro conformazione modifica le caratteristiche riverberanti dello spazio.\
+\
+Se prendiamo una sfera, che \'e8 un oggetto 3d, e le facciamo attraversare un piano, la proiezione \'e8 quella di un cerchio che prima non c\'92\'e8, poi compare, si allarga, poi comincia a restringersi e scompare di nuovo, e lo stesso ragionamento pu\'f2 essere applicato ad una stanza di quattro dimensioni, dove la quarta, che chiameremo W, non compare nello spazio 3d, e porta con se le proprie riflessioni.\
+\
+Spectral split separa il suono in ingresso in transienti, formanti, armoniche e rumore, e consente di modificare i rapporti tra loro.\
+\
+Le quattro componenti vengono in seguito proiettate in direzioni diverse e selezionabili, e se si utilizza la versione non HOA, ognuna viene indirizzata verso una propria uscita.\
+\
+Combinando gli ultimi due effetti, \'e8 possibile proiettare le componenti del suono verso diverse facce del politopo, consentendo alla riverberazione di sparire da un\'92area per ricomparire da un\'92altra.\
+\
+Per consentire alla STFT di lavorare a bassa latenza \'e8 stata utilizzata una finestratura asimmetrica, dove la finestra di analisi \'e8 regolare, mentre quella di sintesi \'e8 pi\'f9 breve.\
+\
+La maschera utilizzata per la separazione delle componenti ha comunque somma a valore unitario, e modificarne i rapporti non modifica l\'92energia totale.\
+\
+Grazie per l\'92attenzione.}

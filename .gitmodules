@@ -1,0 +1,3 @@
+[submodule "SpectralMangler/dpf"]
+	path = SpectralMangler/dpf
+	url = https://github.com/DISTRHO/DPF.git

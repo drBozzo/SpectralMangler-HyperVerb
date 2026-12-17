@@ -1,0 +1,73 @@
+{\rtf1\ansi\ansicpg1252\cocoartf2870
+\cocoatextscaling0\cocoaplatform0{\fonttbl\f0\froman\fcharset0 Times-Bold;\f1\froman\fcharset0 Times-Roman;}
+{\colortbl;\red255\green255\blue255;\red0\green0\blue0;}
+{\*\expandedcolortbl;;\cssrgb\c0\c0\c0;}
+\paperw11900\paperh16840\margl1440\margr1440\vieww11520\viewh8400\viewkind0
+\deftab720
+\pard\pardeftab720\sa240\partightenfactor0
+
+\f0\b\fs24 \cf0 \expnd0\expndtw0\kerning0
+\outl0\strokewidth0 \strokec2 Opening
+\f1\b0 \strokec2 \
+Good morning, and thank you for being here. My name is Mattia Gabbriellini, and today I will present a small suite of plugins designed for High Order Ambisonics at the seventh order: SpectralMangler and HyperVerb.\
+
+\f0\b \strokec2 The problem
+\f1\b0 \strokec2 \
+Ambisonics makes it possible to place sound sources in a three-dimensional space, and the higher the order, the more precise their localization: at the seventh order one works with 64 channels. Today, however, in composition and live electronics, the workflow is almost always the same: the sound is processed in stereo, and only at the end is its position decided. Space comes after the sound. In a live context this means parallel tracks, filter chains, encoders, and complex routing. The idea behind this suite is the opposite: to consider spatialization as an integral part of processing. I do not process a sound and then move it\'97I process it directly in space.\
+
+\f0\b \strokec2 The bin as an object
+\f1\b0 \strokec2 \
+To do this, one must descend to a scale smaller than the whole sound. The short-time Fourier transform, the STFT, divides the signal into windows, and each window into approximately one thousand bins: one thousand small frequency bands, each with its own amplitude and phase. The spectrogram is simply these windows placed side by side. SpectralMangler starts from a simple principle: treating each bin as an object in its own right, which can be frozen, moved, deleted, repeated, deformed, and finally placed at a point in space.\
+
+\f0\b \strokec2 The events
+\f1\b0 \strokec2 \
+Who decides which bins to process, and when? Chance, but controlled chance. At each window, an event generator determines how many events occur according to a Poisson distribution\'97the same one that describes raindrops on a roof. On average, as many occur as the density specifies, but one never knows exactly when the next one will arrive. Each event chooses a frequency band, a duration, and a fade time, each drawn within a minimum\'96maximum range set by the user. The fade acts as a crossfade between the original sound and the processed sound: no clicks, and the possibility of controlling how much of the processing is heard. These events feed five effects, which operate in cascade.\
+
+\f0\b \strokec2 Glitch
+\f1\b0 \strokec2 \
+Glitch freezes a band of bins. When an event captures that band, the amplitude of those bins is fixed and held in the subsequent windows. If it also froze the phase, however, it would produce a metallic hum: a stationary sound does not have a stationary phase; it has a phase that rotates. For this reason, at the moment of capture it estimates the instantaneous frequency of each bin, as in a phase vocoder, and from then on the phase continues to rotate at that rate. The result is a snapshot of the spectrum that remains alive, and then dissolves back into the input sound.\
+
+\f0\b \strokec2 Blender
+\f1\b0 \strokec2 \
+Blender acts on the vertical axis, the frequency axis. Within an event, each bin reads the content of another nearby bin, chosen at random within a certain distance. This is not a pitch shift, because each bin moves independently: some partials swap places, others duplicate, others are no longer read. The timbre becomes grainy, but the energy remains roughly where it was.\
+
+\f0\b \strokec2 Poisson
+\f1\b0 \strokec2 \
+Poisson is the simplest, and perhaps the most effective: within each event the bins are muted. Events arrive like the drops mentioned earlier, so holes open and close in the spectrum, like a cloud. At low density one hears small dropouts; as density is raised, the sound is eroded until only fragments remain.\
+
+\f0\b \strokec2 Repeat
+\f1\b0 \strokec2 \
+Repeat has a memory: it retains the last one and a half seconds of spectrum. When an event starts, a band of bins goes back in time and loops a fragment of that memory, at its own playback speed. Different bands repeat fragments of different lengths and speeds: the spectrum stutters in different places, with different rhythms.\
+
+\f0\b \strokec2 Transform
+\f1\b0 \strokec2 \
+Transform is less gentle than its siblings and acts more violently on both amplitude and phase. On amplitude, it can invert the energy, so that peaks become troughs, apply random gains, or use the reciprocal value. It can pixelate the spectrum by averaging blocks of bins\'97a kind of spectral bitcrusher. It can also manipulate phase, from robotic to whispered.\
+
+\f0\b \strokec2 Space
+\f1\b0 \strokec2 \
+And here is the central point. Each processed bin receives its own direction, drawn at random within an azimuth and elevation range, and is encoded in ambisonics up to the seventh order. Two parameters determine how it appears: size, which makes it a precise point or a broader spot, and diffuseness, which transforms it into a cloud. Unprocessed bins remain where the original sound is located. The effect is therefore not a sound moved elsewhere: it is the sound fracturing in space. Imagine a LEGO construction falling to the ground: some pieces detach and fly off, each in a different direction, while the rest remains intact. The difference is that here the pieces are bins, they fly only within the region of space we have chosen, and when the event ends they return to their place.\
+
+\f0\b \strokec2 Reverb4D
+\f1\b0 \strokec2 \
+Let us move on to HyperVerb, which arises from the union of two plugins: Reverb4D and Exploder. Reverb4D is a feedback delay network reverb: sixteen delay lines that feed sound back to one another. What sets it apart is that each line corresponds to a vertex of a four-dimensional figure, a polytope: a hypercube, a 24-cell, a Clifford torus, and others in the presets. Distances on the figure determine the lengths of the lines: changing the figure means changing the character of the room.\
+
+\f0\b \strokec2 The fourth dimension
+\f1\b0 \strokec2 \
+But what does a fourth dimension mean for listening? Let us take a sphere and let it pass through a plane. Inhabitants of the plane first see nothing, then a point, then a circle that expands, contracts, and disappears. Now let us go up one dimension: a four-dimensional object passing through our three-dimensional space. In Reverb4D the fourth dimension, W, is the dimension of silence: delay lines beyond a certain threshold on W are not heard. When the figure rotates, its vertices enter and leave our slice of space, and the reverb tails disappear and reappear at different points, without changing the lengths of the lines. The room breathes.\
+
+\f0\b \strokec2 Exploder
+\f1\b0 \strokec2 \
+Exploder begins from another question: can a sound be decomposed into parts that behave differently in space? The spectral split separates the input into four components: harmonic, transient, noise, and formant. In the spectrogram, harmonics are horizontal lines, stable over time; transients are vertical lines, short and broad in frequency; what remains is noise. Formants are the prominent regions of the envelope, those that give a voice its vowels. The four parts always sum to the original sound: with levels at unity, recombining them yields exactly the input. By raising or lowering the levels, however, one rebalances the source. Each component then travels along a vector, from the center toward a chosen direction. Near the center it is almost omnidirectional, enveloping; farther away it becomes increasingly point-like. One can literally explode a sound into its parts. And if one is not working in HOA, direct mode routes the four components to channels one through four, one per loudspeaker.\
+
+\f0\b \strokec2 HyperVerb
+\f1\b0 \strokec2 \
+HyperVerb combines the two ideas. The sixteen delay lines of the reverb are divided into four groups, one per component, and each group is displaced in four-dimensional space in a different direction: harmonics in front, far from silence; noise pushed toward the silence axis. As the figure rotates, each component has its own reverb, which disappears from one zone and reappears in another.\
+
+\f0\b \strokec2 Latency
+\f1\b0 \strokec2 \
+One final technical note is important for live use. An STFT with 2048-sample windows introduces approximately 43 milliseconds of latency. To reduce this, asymmetric windows have been used: the analysis window remains long, so frequency resolution is unchanged, but it falls rapidly at the end; the synthesis window is very short. Latency drops to approximately 5 milliseconds. In component separation, by contrast, each mask becomes a filter that operates directly in the time domain, and since the masks sum to one, reconstruction remains exact, always with approximately 5 milliseconds of latency. The plugins are available in VST3 and CLAP, for macOS, Windows, and Linux.\
+
+\f0\b \strokec2 Closing
+\f1\b0 \strokec2 \
+Thank you for your attention. The QR code leads to the project, and below you will find my contact details.\
+}

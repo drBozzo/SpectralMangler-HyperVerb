@@ -1,0 +1,11 @@
+build/
+build-*/
+bin/
+win/
+linux/
+results/
+*.zip
+log*.txt
+.DS_Store
+Claude outputs/
+SpectralMangler/plugins/tests/test_latency
